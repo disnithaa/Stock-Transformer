@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 .venv/
+mlruns/
+mlartifacts/
+mlflow.db*

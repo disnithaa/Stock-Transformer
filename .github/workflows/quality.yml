@@ -1,0 +1,42 @@
+name: Application quality
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/dashboard.test.mjs
+        env:
+          ST_ENFORCE_REQUEST_BUDGET: '1'
+      - run: npm audit --audit-level=high
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt httpx pip-audit
+      - run: python -m pip check
+      - run: python -m unittest discover -s tests -v
+      - run: python -m scripts.profile_backend
+      - run: python -m pip_audit -r requirements.txt
+

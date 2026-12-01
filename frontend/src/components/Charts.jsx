@@ -2,7 +2,7 @@ import {
   ResponsiveContainer,
   LineChart,
   Line,
-  AreaChart,
+  ComposedChart,
   Area,
   XAxis,
   YAxis,
@@ -63,20 +63,20 @@ export function UncertaintyChart({ dates, actual, p10, p90 }) {
   const data = dates.map((d, i) => ({ date: d, actual: actual[i], band: [p10[i], p90[i]] }));
   return (
     <ResponsiveContainer width="100%" height={280}>
-      <AreaChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
+      <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
         <CartesianGrid stroke={gridColor} vertical={false} />
         <XAxis dataKey="date" tick={axisStyle} minTickGap={60} />
         <YAxis tick={axisStyle} width={56} domain={["auto", "auto"]} />
         <Tooltip contentStyle={tooltipStyle()} labelStyle={{ color: "#c4ced9" }} />
-        <Area dataKey="band" stroke="#a5b4fc" strokeWidth={1} fill="#a5b4fc" fillOpacity={0.16} name="MC dropout interval" />
+        <Area dataKey="band" stroke="#a5b4fc" strokeWidth={1} fill="#a5b4fc" fillOpacity={0.16} isAnimationActive={false} name="Dropout P10-P90" />
         <Line type="monotone" dataKey="actual" stroke="#62d7b0" dot={false} strokeWidth={1.4} name="Actual close" />
-      </AreaChart>
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }
 
 export function LossChart({ trainLosses, valLosses, bestEpoch }) {
-  const data = trainLosses.map((t, i) => ({ epoch: i, train: t, val: valLosses[i] }));
+  const data = trainLosses.map((t, i) => ({ epoch: i + 1, train: t, val: valLosses[i] }));
   return (
     <ResponsiveContainer width="100%" height={240}>
       <LineChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
@@ -85,9 +85,9 @@ export function LossChart({ trainLosses, valLosses, bestEpoch }) {
         <YAxis tick={axisStyle} width={48} />
         <Tooltip contentStyle={tooltipStyle()} labelStyle={{ color: "#e8e6df" }} />
         <Legend wrapperStyle={{ fontSize: 10, fontFamily: "DM Sans" }} />
-        <ReferenceLine x={bestEpoch} stroke="#f2be68" strokeDasharray="3 3" label={{ value: "best", fill: "#f2be68", fontSize: 10 }} />
-        <Line type="monotone" dataKey="train" stroke="#62d7b0" dot={false} strokeWidth={1.4} name="Train MSE" />
-        <Line type="monotone" dataKey="val" stroke="#a5b4fc" dot={false} strokeWidth={1.4} name="Validation MSE" />
+        <ReferenceLine x={bestEpoch + 1} stroke="#f2be68" strokeDasharray="3 3" label={{ value: "best", fill: "#f2be68", fontSize: 10 }} />
+        <Line type="monotone" dataKey="train" stroke="#62d7b0" dot={false} strokeWidth={1.4} isAnimationActive={false} name="Train MSE" />
+        <Line type="monotone" dataKey="val" stroke="#a5b4fc" dot={false} strokeWidth={1.4} isAnimationActive={false} strokeDasharray="5 4" name="Validation MSE" />
       </LineChart>
     </ResponsiveContainer>
   );

@@ -3,10 +3,7 @@ import pandas as pd
 from scipy.interpolate import PchipInterpolator
 from datetime import datetime, timezone
 
-TICKERS = {"INFY": "INFY.NS", "HUL": "HINDUNILVR.NS"}
-REAL_DATA_SOURCE = "yfinance"
-TRAIN_START, TRAIN_END = "2000-01-01", "2024-12-31"
-TEST_START, TEST_END = "2025-01-01", "2026-06-30"
+from .settings import REAL_DATA_SOURCE, TEST_END, TEST_START, TICKERS, TRAIN_END, TRAIN_START
 
 INFY_ANCHORS = {
     2000.0: 130, 2000.9: 260, 2001.9: 90, 2003.9: 140, 2005.9: 260,
