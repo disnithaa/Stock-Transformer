@@ -10,7 +10,7 @@ const closeMoney = (value, currency = "INR") => numeric(value) == null ? "—" :
 const signedPct = (value) => numeric(value) == null ? "—" : `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
 const dateLabel = (value) => value ? new Date(`${value}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
-export default function CompanyPage({ ticker, data, status, error, evaluationResults, onBack, onRetry, onOpenTestDate }) {
+export default function CompanyPage({ ticker, data, status, error, evaluationResults, evaluationStatus, evaluationError, onRetryEvaluation, onBack, onRetry, onOpenTestDate }) {
   const meta = TICKER_META[ticker];
   const quote = data?.quote || {};
   const valuation = data?.valuation || {};
@@ -18,6 +18,9 @@ export default function CompanyPage({ ticker, data, status, error, evaluationRes
   const financialCurrency = data?.financial_currency || data?.currency || "INR";
   const evaluation = evaluationResults?.ticker === ticker ? evaluationResults : null;
   const evaluationMeta = evaluation?.evaluation_metadata;
+  const sessionDates = evaluation?.test_dates.filter((_, index) =>
+    Number.isFinite(evaluation.actual_close[index]) && Number.isFinite(evaluation.pred_close[index])
+  ) || [];
   const visual = COMPANY_VISUALS[ticker];
   const changeTone = quote.change_pct > 0 ? "up" : quote.change_pct < 0 ? "down" : "";
 
@@ -37,6 +40,7 @@ export default function CompanyPage({ ticker, data, status, error, evaluationRes
     {status === "loading" && <div className="company-loading"><span className="spinner"/> Loading live company and market data…</div>}
     {status === "error" && <div className="company-data-error"><div><b>Live financial data is unavailable</b><p>{error || "Yahoo Finance did not return a current quote. No estimates are shown in its place."}</p></div><button className="secondary-button" onClick={onRetry}>Try again</button></div>}
 
+
     {data && <>
       <section className="company-quote-panel">
         <div className="company-last-price"><small>LATEST CLOSE · {dateLabel(quote.as_of_date)}</small><strong>{closeMoney(quote.last_close, data.currency)}</strong><span className={`quote-change ${changeTone}`}>{quote.change > 0 ? "+" : ""}{closeMoney(quote.change, data.currency)} <b>({signedPct(quote.change_pct)})</b> vs previous close</span></div>
@@ -51,8 +55,12 @@ export default function CompanyPage({ ticker, data, status, error, evaluationRes
         <div className="company-chart"><TimelineChart dates={data.history_dates} closes={data.history_close}/></div>
       </section>
 
-      <TestingCalendar dates={evaluation?.test_dates || []} trainingStart={evaluationMeta?.training_start} trainingEnd={evaluationMeta?.training_end} testStart={evaluationMeta?.test_start} testEnd={evaluationMeta?.test_end} onOpenDate={onOpenTestDate}/>
 
+    </>}
+
+    <TestingCalendar key={ticker} dates={sessionDates} trainingStart={evaluationMeta?.training_start} trainingEnd={evaluationMeta?.training_end} testStart={evaluationMeta?.test_start} testEnd={evaluationMeta?.test_end} status={evaluationStatus} error={evaluationError} onRetry={onRetryEvaluation} onOpenDate={onOpenTestDate}/>
+
+    {data && <>
       <div className="company-content-grid">
         <section className="company-info-card">
           <div className="eyebrow">BUSINESS PROFILE</div><h2>About {data.company_name || meta.name}</h2>

@@ -1,21 +1,20 @@
-import json
-import os
+import logging
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .company import get_company_profile
-from .data import TEST_END, TICKERS, TRAIN_END, TRAIN_START, TEST_START
 from .inference import predict_next_day
+from .results import ResultsUnavailable, load_results
+from .settings import TICKERS, cors_origins
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PRECOMPUTED_DIR = os.path.join(BASE_DIR, "precomputed")
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Stock Transformer API", version="1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # tighten to your deployed frontend origin in production
+    allow_origins=cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -38,41 +37,27 @@ def get_company(ticker: str):
         raise HTTPException(status_code=404, detail=f"Unknown ticker {ticker}")
     try:
         return get_company_profile(ticker)
-    except Exception as e:
+    except Exception:
+        logger.exception("Company lookup failed for %s", ticker)
         raise HTTPException(
             status_code=503,
-            detail=f"Company data for {ticker} is currently unavailable from Yahoo Finance: {e}",
+            detail=f"Company data for {ticker} is currently unavailable from Yahoo Finance.",
         )
 
 
 @app.get("/api/results/{ticker}")
 def get_results(ticker: str):
     ticker = ticker.upper()
-    path = os.path.join(PRECOMPUTED_DIR, f"{ticker}.json")
-    if not os.path.exists(path):
+    try:
+        return load_results(ticker)
+    except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"No precomputed results for {ticker}")
-    with open(path) as f:
-        payload = json.load(f)
-    if payload.get("data_source") != "yfinance":
-        raise HTTPException(
-            status_code=503,
-            detail=f"Verified real-data evaluation for {ticker} is not available yet. Run the training pipeline to fetch Yahoo Finance data and regenerate results.",
-        )
-    metadata = payload.get("evaluation_metadata", {})
-    aligned = (
-        metadata.get("model") == "Stock Transformer next-session log-return regression"
-        and metadata.get("training_start") == TRAIN_START
-        and metadata.get("training_end") == TRAIN_END
-        and metadata.get("test_start") == TEST_START
-        and metadata.get("test_end") == TEST_END
-        and metadata.get("last_test_session", "") <= TEST_END
-    )
-    if not aligned:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Saved {ticker} results use an older model or date range. From backend/, run `python -m app.train` to regenerate the notebook-aligned real-data evaluation.",
-        )
-    return payload
+    except ResultsUnavailable as exc:
+        logger.warning("Evaluation unavailable for %s", ticker, exc_info=True)
+        raise HTTPException(status_code=503, detail=str(exc))
+    except OSError:
+        logger.exception("Cannot access evaluation for %s", ticker)
+        raise HTTPException(status_code=503, detail=f"Saved {ticker} results could not be read.")
 
 
 @app.get("/api/predict/{ticker}")
@@ -84,5 +69,6 @@ def get_prediction(ticker: str):
         return predict_next_day(ticker)
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Prediction failed: {e}")
+    except Exception:
+        logger.exception("Prediction failed for %s", ticker)
+        raise HTTPException(status_code=500, detail="Prediction failed.")

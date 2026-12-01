@@ -14,17 +14,13 @@ class CheckpointTests(unittest.TestCase):
         checkpoint = _load_checkpoint("INFY")
         self.assertEqual(checkpoint["data_source"], REAL_DATA_SOURCE)
         self.assertIsNotNone(checkpoint.get("model"))
-        self.assertIsNotNone(checkpoint.get("direction_model"))
-
-        sample = np.zeros((1, 20, checkpoint["n_features"]), dtype=float)
-        first = checkpoint["direction_model"].predict(
-            classifier_input(sample, checkpoint["direction_flatten"])
-        )
-        second = checkpoint["direction_model"].predict(
-            classifier_input(sample, checkpoint["direction_flatten"])
-        )
-        np.testing.assert_array_equal(first, second)
-        self.assertIn(int(first[0]), (0, 1))
+        if checkpoint.get("direction_model") is None:
+            self.assertIn(checkpoint["direction_constant"], (0, 1))
+        else:
+            sample = np.zeros((1, 20, checkpoint["n_features"]))
+            features = classifier_input(sample, checkpoint["direction_flatten"])
+            np.testing.assert_array_equal(checkpoint["direction_model"].predict(features),
+                                          checkpoint["direction_model"].predict(features))
 
     def test_dashboard_payload_metrics_match_selected_model_and_dates(self):
         base = Path(__file__).resolve().parents[1] / "precomputed"

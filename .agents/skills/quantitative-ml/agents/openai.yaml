@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quantitative ML"
+  short_description: "Audit INFY and HUL forecasting experiments"
+  default_prompt: "Use $quantitative-ml to evaluate the Stock Transformer forecasts."

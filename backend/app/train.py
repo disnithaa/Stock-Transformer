@@ -17,12 +17,51 @@ from .evaluation import (
 from .features import FEATURES, WINDOW, compute_features, make_sequences
 from .model import StockTransformer
 
+from .settings import MODELS_DIR, PRECOMPUTED_DIR
+
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODELS_DIR = os.path.join(BASE_DIR, "models")
-PRECOMPUTED_DIR = os.path.join(BASE_DIR, "precomputed")
-os.makedirs(MODELS_DIR, exist_ok=True)
-os.makedirs(PRECOMPUTED_DIR, exist_ok=True)
+
+
+def fit_transformer(Xtr_t, ytr_t, Xval_t, yval_t, epochs, batch_size, learning_rate, label):
+    n_feat = Xtr_t.shape[-1]
+    model = StockTransformer(n_features=n_feat).to(DEVICE)
+    opt = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-3)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
+    loss_fn = nn.MSELoss()
+
+    n_train = len(Xtr_t)
+    best_val, best_state = float("inf"), None
+    train_losses, val_losses = [], []
+    for epoch in range(epochs):
+        model.train()
+        perm = torch.randperm(n_train)
+        ep_loss = 0.0
+        for i in range(0, n_train, batch_size):
+            idx = perm[i : i + batch_size]
+            xb, yb = Xtr_t[idx], ytr_t[idx]
+            opt.zero_grad()
+            loss = loss_fn(model(xb), yb)
+            loss.backward()
+            opt.step()
+            ep_loss += loss.item() * len(idx)
+        ep_loss /= n_train
+        sched.step()
+        model.eval()
+        with torch.no_grad():
+            val_loss = loss_fn(model(Xval_t), yval_t).item()
+        train_losses.append(ep_loss)
+        val_losses.append(val_loss)
+        if val_loss < best_val:
+            best_val = val_loss
+            best_state = {k: v.clone() for k, v in model.state_dict().items()}
+        print(f"[{label}] epoch {epoch:3d} train={ep_loss:.4f} val={val_loss:.4f}")
+
+    best_epoch = int(np.argmin(val_losses))
+    # Match the notebook: evaluate with the best validation checkpoint, without
+    # refitting on the validation tail.
+    model.load_state_dict(best_state)
+    model.eval()
+    return model, train_losses, val_losses, best_epoch
 
 
 def run_pipeline(ticker, df, epochs=40, batch_size=32, mc_passes=80, use_real_flag=True, seed=0):
@@ -60,43 +99,10 @@ def run_pipeline(ticker, df, epochs=40, batch_size=32, mc_passes=80, use_real_fl
     yval_t = torch.tensor(scale_y(yval), dtype=torch.float32, device=DEVICE)
     Xte_t = torch.tensor(scale_x(Xte), dtype=torch.float32, device=DEVICE)
 
-    model = StockTransformer(n_features=n_feat).to(DEVICE)
-    opt = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=1e-3)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
-    loss_fn = nn.MSELoss()
-
-    n_train = len(Xtr_t)
-    best_val, best_state = float("inf"), None
-    train_losses, val_losses = [], []
-    for epoch in range(epochs):
-        model.train()
-        perm = torch.randperm(n_train)
-        ep_loss = 0.0
-        for i in range(0, n_train, batch_size):
-            idx = perm[i : i + batch_size]
-            xb, yb = Xtr_t[idx], ytr_t[idx]
-            opt.zero_grad()
-            loss = loss_fn(model(xb), yb)
-            loss.backward()
-            opt.step()
-            ep_loss += loss.item() * len(idx)
-        ep_loss /= n_train
-        sched.step()
-        model.eval()
-        with torch.no_grad():
-            val_loss = loss_fn(model(Xval_t), yval_t).item()
-        train_losses.append(ep_loss)
-        val_losses.append(val_loss)
-        if val_loss < best_val:
-            best_val = val_loss
-            best_state = {k: v.clone() for k, v in model.state_dict().items()}
-        print(f"[{ticker}] epoch {epoch:3d} train={ep_loss:.4f} val={val_loss:.4f}")
-
-    best_epoch = int(np.argmin(val_losses))
-    # Match the notebook: evaluate with the best validation checkpoint, without
-    # refitting on the validation tail.
-    model.load_state_dict(best_state)
-    model.eval()
+    model, train_losses, val_losses, best_epoch = fit_transformer(
+        Xtr_t, ytr_t, Xval_t, yval_t, epochs, batch_size, 3e-4, ticker
+    )
+    best_state = model.state_dict()
     with torch.no_grad():
         transformer_raw_ret = unscale_y(model(Xte_t).cpu().numpy())
         validation_raw_ret = unscale_y(model(Xval_t).cpu().numpy())
@@ -180,6 +186,8 @@ def run_pipeline(ticker, df, epochs=40, batch_size=32, mc_passes=80, use_real_fl
     mc_p10 = np.percentile(mc_preds, 10, axis=0)
     mc_p90 = np.percentile(mc_preds, 90, axis=0)
 
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    PRECOMPUTED_DIR.mkdir(parents=True, exist_ok=True)
     # Save checkpoint + scalers for live inference
     ckpt_path = os.path.join(MODELS_DIR, f"{ticker}.pt")
     torch.save(
@@ -272,7 +280,7 @@ def run_pipeline(ticker, df, epochs=40, batch_size=32, mc_passes=80, use_real_fl
         "history_close": hist_close,
         "train_test_split_date": TRAIN_END,
     }
-    with open(os.path.join(PRECOMPUTED_DIR, f"{ticker}.json"), "w") as f:
+    with open(os.path.join(PRECOMPUTED_DIR, f"{ticker}.json"), "w", encoding="utf-8") as f:
         json.dump(payload, f)
 
     print(f"[{ticker}] DONE  MAE={mae:.3f} RMSE={rmse:.3f} R2={r2:.4f} DA={da:.2f}%")

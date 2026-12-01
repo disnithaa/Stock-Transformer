@@ -1,17 +1,18 @@
 import os
 from datetime import datetime, timezone
+from threading import Lock
 
 import numpy as np
 import torch
 
-from .data import REAL_DATA_SOURCE, load_stock_data
+from .data import REAL_DATA_SOURCE, TICKERS, load_stock_data
 from .direction import classifier_input
 from .features import latest_window
 from .model import StockTransformer
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODELS_DIR = os.path.join(BASE_DIR, "models")
+from .settings import MODELS_DIR
 
+_model_locks = {ticker: Lock() for ticker in TICKERS}
 _cache = {}
 
 
@@ -35,7 +36,8 @@ def _load_checkpoint(ticker: str):
 
 
 def predict_next_day(ticker: str, mc_passes: int = 80):
-    ckpt = _load_checkpoint(ticker)
+    with _model_locks[ticker]:
+        ckpt = _load_checkpoint(ticker)
     model = ckpt["model"]
     x_min, x_max = ckpt["x_min"], ckpt["x_max"]
     y_mean, y_std = ckpt["y_mean"], ckpt["y_std"]
@@ -47,29 +49,33 @@ def predict_next_day(ticker: str, mc_passes: int = 80):
     Xs = (X - x_min) / (x_max - x_min)
     Xt = torch.tensor(Xs, dtype=torch.float32)
 
-    model.eval()
-    with torch.no_grad():
-        pred_ret = (model(Xt).numpy() * y_std + y_mean)[0]
-    direction_model = ckpt.get("direction_model")
-    direction_constant = ckpt.get("direction_constant")
-    if direction_model is not None:
-        direction_class = int(
-            direction_model.predict(classifier_input(X, ckpt["direction_flatten"]))[0]
-        )
-        direction_sign = 1.0 if direction_class == 1 else -1.0
-        pred_ret = direction_sign * abs(float(pred_ret))
-    elif direction_constant is not None:
-        direction_sign = 1.0 if int(direction_constant) == 1 else -1.0
-        pred_ret = direction_sign * abs(float(pred_ret))
-    else:
-        direction_sign = 1.0 if pred_ret > 0 else -1.0
+    with _model_locks[ticker]:
+        try:
+            model.eval()
+            with torch.no_grad():
+                pred_ret = (model(Xt).numpy() * y_std + y_mean)[0]
+            direction_model = ckpt.get("direction_model")
+            direction_constant = ckpt.get("direction_constant")
+            if direction_model is not None:
+                direction_class = int(
+                    direction_model.predict(classifier_input(X, ckpt["direction_flatten"]))[0]
+                )
+                direction_sign = 1.0 if direction_class == 1 else -1.0
+                pred_ret = direction_sign * abs(float(pred_ret))
+            elif direction_constant is not None:
+                direction_sign = 1.0 if int(direction_constant) == 1 else -1.0
+                pred_ret = direction_sign * abs(float(pred_ret))
+            else:
+                direction_sign = 1.0 if pred_ret > 0 else -1.0
 
-    model.train()
-    mc_preds = []
-    with torch.no_grad():
-        for _ in range(mc_passes):
-            raw_return = float((model(Xt).numpy() * y_std + y_mean)[0])
-            mc_preds.append(direction_sign * abs(raw_return) if (direction_model is not None or direction_constant is not None) else raw_return)
+            model.train()
+            mc_preds = []
+            with torch.no_grad():
+                for _ in range(mc_passes):
+                    raw_return = float((model(Xt).numpy() * y_std + y_mean)[0])
+                    mc_preds.append(direction_sign * abs(raw_return) if (direction_model is not None or direction_constant is not None) else raw_return)
+        finally:
+            model.eval()
     mc_preds = np.array(mc_preds)
     p10, p90 = np.percentile(mc_preds, [10, 90])
 

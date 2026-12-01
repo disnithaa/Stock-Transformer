@@ -1,41 +1,40 @@
 import { TICKER_META } from "../tickerMeta";
 import { COLAB_NOTEBOOK_URL } from "../links";
-import { COMPANY_VISUALS } from "../companyVisuals";
+import { TimelineChart } from "./Charts";
 
-const COMPANIES = [
-  { ticker: "INFY", number: "01", focus: "Technology · IT services", prompt: "Explore Infosys", logo: "https://www.infosys.com/content/dam/infosys-web/en/global-resource/media-resources/2026/infosys-logo-svg.svg" },
-  { ticker: "HUL", number: "02", focus: "Consumer goods · FMCG", prompt: "Explore HUL", logo: "https://www.companieslogo.com/img/orig/HINDUNILVR.NS_BIG-656edf29.svg" },
-];
-
-export default function HomePage({ onSelectCompany, onOpenProject }) {
-  return <div className="home-page">
-    <section className="home-hero">
-      <div className="eyebrow"><span className="home-live-dot"/> STOCK TRANSFORMER / COMPANY RESEARCH</div>
-      <h1>Two companies.<br/><span>One research workspace.</span></h1>
-      <p>Explore company profiles, current market data, financial fundamentals, and the forecasting work behind this project.</p>
-      <div className="home-hero-meta"><span>INDIA · NSE</span><i/> <span>REAL MARKET DATA</span><i/> <span>TRANSFORMER RESEARCH</span></div>
-      <div className="home-orbit home-orbit-one"/><div className="home-orbit home-orbit-two"/>
-    </section>
-
-    <div className="home-section-head"><div><div className="eyebrow">CHOOSE A COMPANY</div><h2>Company profiles</h2></div><span>01 — 02</span></div>
-    <section className="company-choice-grid">
-      {COMPANIES.map((company) => {
-        const meta = TICKER_META[company.ticker];
-        const visual = COMPANY_VISUALS[company.ticker];
-        return <button className={`company-choice-card ${company.ticker.toLowerCase()}`} key={company.ticker} onClick={() => onSelectCompany(company.ticker)}>
-          <img className="choice-photo" src={visual.image} alt="" aria-hidden="true" loading="lazy" referrerPolicy="no-referrer"/>
-          <div className="choice-card-top"><span>{company.number} / COMPANY</span><span className="choice-arrow">↗</span></div>
-          <div className="choice-logo-plate"><img src={company.logo} alt={`${meta.name} logo`} loading="lazy" referrerPolicy="no-referrer"/></div>
-          <div className="choice-card-bottom"><div><small>{company.focus}</small><h3>{meta.name}</h3><span className="choice-symbol">NSE:{company.ticker === "HUL" ? "HINDUNILVR" : company.ticker}</span></div><b>{company.prompt} <span>→</span></b></div>
-        </button>;
-      })}
-    </section>
-
-    <section className="project-entry-card">
-      <div className="project-entry-icon">ST</div>
-      <div className="project-entry-copy"><div className="eyebrow">THE RESEARCH BEHIND THE APP</div><h2>Explore the project work</h2><p>Model design, real-data pipeline, evaluation results, baselines, and implementation notes in one place.</p></div>
-      <button className="secondary-button" onClick={onOpenProject}>View project details <span>↗</span></button>
-    </section>
-    <div className="home-notebook-line"><span>Prefer the original notebook workflow?</span><a href={COLAB_NOTEBOOK_URL} target="_blank" rel="noreferrer">Open the Colab notebook ↗</a></div>
+export default function HomePage({ onSelectCompany, onOpenProject, onOpenEvaluation, results, status }) {
+  return <div className="research-home">
+    <header className="workspace-heading">
+      <div><h1>Research overview</h1><p>One-session forecasts and company research for two NSE equities.</p></div>
+      <button className="primary-button" onClick={onOpenEvaluation}>Open evaluation</button>
+    </header>
+    <div className="workspace-grid">
+      <section className="workspace-chart" aria-labelledby="history-heading">
+        <div className="workspace-section-head">
+          <div><h2 id="history-heading">Historical adjusted close</h2>
+            {results && <p>{TICKER_META[results.ticker]?.name || results.ticker} · INR · Saved research data</p>}</div>
+          {results && <span className="workspace-symbol">{results.ticker}</span>}
+        </div>
+        {results?.history_dates?.length ? <>
+          <TimelineChart dates={results.history_dates} closes={results.history_close} splitDate={results.train_test_split_date}/>
+          <p className="workspace-chart-note">Sampled sessions from {results.history_dates[0]} to {results.history_dates.at(-1)}. Latest sampled close {results.history_close.at(-1)?.toLocaleString("en-IN")} INR.</p>
+        </> : <div className="workspace-empty" role="status">
+          <p>{status === "loading" ? "Loading historical prices…" : "Historical prices are unavailable."}</p>
+          {status !== "loading" && <button className="text-button" onClick={onOpenEvaluation}>Open evaluation status</button>}
+        </div>}
+      </section>
+      <section className="workspace-coverage" aria-labelledby="coverage-heading">
+        <div className="workspace-section-head"><h2 id="coverage-heading">Coverage</h2><span className="workspace-symbol">NSE</span></div>
+        {Object.entries(TICKER_META).map(([ticker, meta]) => <button key={ticker} className="coverage-row" onClick={() => onSelectCompany(ticker)}>
+          <span className="workspace-symbol">{ticker}</span><span><strong>{meta.name}</strong><small>{meta.desc}</small></span><span className="coverage-action">Profile</span>
+        </button>)}
+        <div className="coverage-method">
+          <h2>Research methodology</h2>
+          <p>Review the model, evaluation protocol and experiment diagnostics.</p>
+          <button className="text-button" onClick={onOpenProject}>View project work</button>
+          <a href={COLAB_NOTEBOOK_URL} target="_blank" rel="noreferrer">Open Colab notebook</a>
+        </div>
+      </section>
+    </div>
   </div>;
 }

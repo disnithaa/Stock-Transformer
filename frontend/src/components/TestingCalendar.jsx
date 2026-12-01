@@ -5,7 +5,7 @@ const monthKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).
 const fromIso = (value) => new Date(`${value}T00:00:00`);
 const dateLabel = (value) => value ? fromIso(value).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "—";
 
-export default function TestingCalendar({ dates = [], trainingStart, trainingEnd, testStart, testEnd, onOpenDate }) {
+export default function TestingCalendar({ dates = [], trainingStart, trainingEnd, testStart, testEnd, status, error, onRetry, onOpenDate }) {
   const [selectedDate, setSelectedDate] = React.useState("");
   const [visibleMonth, setVisibleMonth] = React.useState("");
   // The report's fixed holdout ends on June 30, 2026. Ignore any later rows
@@ -25,7 +25,7 @@ export default function TestingCalendar({ dates = [], trainingStart, trainingEnd
   const canGoNext = nextMonth <= lastMonth;
 
   return <section className="test-calendar-panel">
-    <div className="company-section-head"><div><div className="eyebrow">HELD-OUT TEST DATA</div><h2>Choose a test session</h2><p>Only market sessions with saved actual and predicted values are selectable.</p></div><span className="neutral-tag">{reportDates.length} sessions</span></div>
+    <div className="company-section-head"><div><div className="eyebrow">HELD-OUT TEST DATA</div><h2>Choose a test session</h2><p>Only market sessions with saved actual and predicted values are selectable.</p></div>{status === "done" && <span className="neutral-tag">{reportDates.length} sessions</span>}</div>
     <div className="data-period-strip"><div><small>TRAINING</small><b>{dateLabel(trainingStart || "2000-01-01")} — {dateLabel(trainingEnd || "2024-12-31")}</b></div><div><small>TESTING</small><b>{dateLabel(testStart || "2025-01-01")} — {dateLabel(testEnd || "2026-06-30")}</b></div></div>
     {reportDates.length ? <div className="calendar-analysis-layout">
       <div className="test-calendar">
@@ -39,6 +39,10 @@ export default function TestingCalendar({ dates = [], trainingStart, trainingEnd
         <div className="calendar-legend"><span><i/> Test observation available</span><small>Non-trading days and dates outside the test split are disabled.</small></div>
       </div>
       <div className="calendar-selection-card"><div className="eyebrow">SELECTED SESSION</div><strong>{selectedDate ? dateLabel(selectedDate) : "Choose a highlighted date"}</strong><p>{selectedDate ? "Open a dedicated page with the actual-versus-predicted chart and session statistics." : "The calendar only enables dates that have an out-of-sample prediction."}</p><button className="primary-button" disabled={!selectedDate} onClick={() => onOpenDate(selectedDate)}>View date analysis <span>→</span></button></div>
-    </div> : <div className="calendar-empty">No saved test sessions are available for the report period yet.</div>}
+    </div> : <>
+      {status === "loading" && <div className="calendar-empty" role="status">Loading saved test sessions…</div>}
+      {status === "error" && <div className="company-data-error"><div><b>Couldn’t load saved test sessions</b><p>{error}</p></div><button className="secondary-button" onClick={onRetry}>Try again</button></div>}
+      {status === "done" && <div className="calendar-empty">No saved test sessions are available for the report period yet.</div>}
+    </>}
   </section>;
 }
